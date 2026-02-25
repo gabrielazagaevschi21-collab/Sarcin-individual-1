@@ -1,0 +1,457 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LINE_MAX_LEN 1024
+
+typedef struct {
+    int year;
+    int month;
+    double revenue;
+} MonthRevenue;
+
+typedef struct {
+    char product_id[32];
+    char product_name[128];
+    double revenue;
+} ProductRevenue;
+
+typedef struct {
+    char category[64];
+    double revenue;
+} CategoryRevenue;
+
+typedef struct {
+    char country[64];
+    char city[64];
+    double revenue;
+} CountryCityRevenue;
+
+typedef struct {
+    char subcategory[64];
+    int month;
+    double revenue;
+} SubcatMonthRevenue;
+
+/* Funcții ajutătoare pentru găsire/creare elemente în tablouri dinamice */
+
+int find_month_index(MonthRevenue *arr, int count, int year, int month) {
+    for (int i = 0; i < count; i++) {
+        if (arr[i].year == year && arr[i].month == month) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int find_product_index(ProductRevenue *arr, int count, const char *product_id) {
+    for (int i = 0; i < count; i++) {
+        if (strcmp(arr[i].product_id, product_id) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int find_category_index(CategoryRevenue *arr, int count, const char *category) {
+    for (int i = 0; i < count; i++) {
+        if (strcmp(arr[i].category, category) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int find_country_city_index(CountryCityRevenue *arr, int count,
+                            const char *country, const char *city) {
+    for (int i = 0; i < count; i++) {
+        if (strcmp(arr[i].country, country) == 0 &&
+            strcmp(arr[i].city, city) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int find_subcat_month_index(SubcatMonthRevenue *arr, int count,
+                            const char *subcategory, int month) {
+    for (int i = 0; i < count; i++) {
+        if (arr[i].month == month &&
+            strcmp(arr[i].subcategory, subcategory) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Comparatoare pentru sortare */
+
+int cmp_months(const void *a, const void *b) {
+    const MonthRevenue *ma = (const MonthRevenue *)a;
+    const MonthRevenue *mb = (const MonthRevenue *)b;
+    if (ma->year != mb->year) return ma->year - mb->year;
+    return ma->month - mb->month;
+}
+
+int cmp_product_revenue_desc(const void *a, const void *b) {
+    const ProductRevenue *pa = (const ProductRevenue *)a;
+    const ProductRevenue *pb = (const ProductRevenue *)b;
+    if (pb->revenue > pa->revenue) return 1;
+    if (pb->revenue < pa->revenue) return -1;
+    return 0;
+}
+
+int cmp_category_revenue_desc(const void *a, const void *b) {
+    const CategoryRevenue *ca = (const CategoryRevenue *)a;
+    const CategoryRevenue *cb = (const CategoryRevenue *)b;
+    if (cb->revenue > ca->revenue) return 1;
+    if (cb->revenue < ca->revenue) return -1;
+    return 0;
+}
+
+int cmp_country_city(const void *a, const void *b) {
+    const CountryCityRevenue *ca = (const CountryCityRevenue *)a;
+    const CountryCityRevenue *cb = (const CountryCityRevenue *)b;
+    int c = strcmp(ca->country, cb->country);
+    if (c != 0) return c;
+    return strcmp(ca->city, cb->city);
+}
+
+int cmp_subcat_month(const void *a, const void *b) {
+    const SubcatMonthRevenue *sa = (const SubcatMonthRevenue *)a;
+    const SubcatMonthRevenue *sb = (const SubcatMonthRevenue *)b;
+    int c = strcmp(sa->subcategory, sb->subcategory);
+    if (c != 0) return c;
+    return sa->month - sb->month;
+}
+
+int main(void) {
+    const char *default_path = "c:\\\\Users\\\\user\\\\Downloads\\\\sales.csv";
+    char filepath[260];
+
+    /* Poți edita aici calea, dacă vrei alta */
+    strcpy(filepath, default_path);
+
+    int target_year;
+    printf("Introduceti anul pentru analiza (ex. 2021): ");
+    if (scanf("%d", &target_year) != 1) {
+        fprintf(stderr, "Eroare la citirea anului.\n");
+        return 1;
+    }
+
+    FILE *f = fopen(filepath, "r");
+    if (!f) {
+        fprintf(stderr, "Nu pot deschide fisierul: %s\n", filepath);
+        return 1;
+    }
+
+    char line[LINE_MAX_LEN];
+
+    /* Sărim peste header */
+    if (!fgets(line, sizeof(line), f)) {
+        fprintf(stderr, "Fisier gol sau eroare la citirea header-ului.\n");
+        fclose(f);
+        return 1;
+    }
+
+    /* Tablouri dinamice pentru agregări */
+    MonthRevenue *months = NULL;
+    int months_count = 0, months_cap = 0;
+
+    ProductRevenue *products = NULL;
+    int products_count = 0, products_cap = 0;
+
+    CategoryRevenue *categories = NULL;
+    int categories_count = 0, categories_cap = 0;
+
+    CountryCityRevenue *country_cities = NULL;
+    int country_cities_count = 0, country_cities_cap = 0;
+
+    SubcatMonthRevenue *subcats = NULL;
+    int subcats_count = 0, subcats_cap = 0;
+
+    double total_revenue_year = 0.0;
+
+    while (fgets(line, sizeof(line), f)) {
+        /* Eliminăm \n de la sfârșit, dacă este */
+        size_t len = strlen(line);
+        if (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
+            line[len - 1] = '\0';
+        }
+
+        char *token;
+        int field = 0;
+
+        char sale_date[32] = "";
+        char product_id[32] = "";
+        char product_name[128] = "";
+        char product_category[64] = "";
+        char product_subcategory[64] = "";
+        double unit_price = 0.0;
+        int quantity_sold = 0;
+        char sale_country[64] = "";
+        char sale_city[64] = "";
+
+        token = strtok(line, ",");
+        while (token != NULL) {
+            switch (field) {
+                case 0: strncpy(sale_date, token, sizeof(sale_date) - 1); break;
+                case 1: strncpy(product_id, token, sizeof(product_id) - 1); break;
+                case 2: strncpy(product_name, token, sizeof(product_name) - 1); break;
+                case 3: strncpy(product_category, token, sizeof(product_category) - 1); break;
+                case 4: strncpy(product_subcategory, token, sizeof(product_subcategory) - 1); break;
+                case 5: unit_price = atof(token); break;
+                case 6: quantity_sold = atoi(token); break;
+                case 7: strncpy(sale_country, token, sizeof(sale_country) - 1); break;
+                case 8: strncpy(sale_city, token, sizeof(sale_city) - 1); break;
+                default: break;
+            }
+            field++;
+            token = strtok(NULL, ",");
+        }
+
+        if (field < 9) {
+            /* Linie incompletă - o sărim */
+            continue;
+        }
+
+        int year, month, day;
+        if (sscanf(sale_date, "%d-%d-%d", &year, &month, &day) != 3) {
+            /* Format dată invalid - o sărim */
+            continue;
+        }
+
+        if (year != target_year) {
+            /* Ne interesează doar tranzacțiile din anul ales */
+            continue;
+        }
+
+        double revenue = unit_price * quantity_sold;
+        total_revenue_year += revenue;
+
+        /* (1) Venit total pe lună (tablou dinamic months) */
+        int idx = find_month_index(months, months_count, year, month);
+        if (idx == -1) {
+            if (months_count == months_cap) {
+                months_cap = months_cap == 0 ? 12 : months_cap * 2;
+                months = (MonthRevenue *)realloc(months, months_cap * sizeof(MonthRevenue));
+                if (!months) {
+                    fprintf(stderr, "Eroare realloc months.\n");
+                    fclose(f);
+                    return 1;
+                }
+            }
+            months[months_count].year = year;
+            months[months_count].month = month;
+            months[months_count].revenue = revenue;
+            months_count++;
+        } else {
+            months[idx].revenue += revenue;
+        }
+
+        /* (2) Venit pe produs (pentru Top 5) */
+        idx = find_product_index(products, products_count, product_id);
+        if (idx == -1) {
+            if (products_count == products_cap) {
+                products_cap = products_cap == 0 ? 64 : products_cap * 2;
+                products = (ProductRevenue *)realloc(products, products_cap * sizeof(ProductRevenue));
+                if (!products) {
+                    fprintf(stderr, "Eroare realloc products.\n");
+                    fclose(f);
+                    return 1;
+                }
+            }
+            strncpy(products[products_count].product_id, product_id, sizeof(products[products_count].product_id) - 1);
+            products[products_count].product_id[sizeof(products[products_count].product_id) - 1] = '\0';
+            strncpy(products[products_count].product_name, product_name, sizeof(products[products_count].product_name) - 1);
+            products[products_count].product_name[sizeof(products[products_count].product_name) - 1] = '\0';
+            products[products_count].revenue = revenue;
+            products_count++;
+        } else {
+            products[idx].revenue += revenue;
+        }
+
+        /* (3) Venit pe categorie */
+        idx = find_category_index(categories, categories_count, product_category);
+        if (idx == -1) {
+            if (categories_count == categories_cap) {
+                categories_cap = categories_cap == 0 ? 16 : categories_cap * 2;
+                categories = (CategoryRevenue *)realloc(categories, categories_cap * sizeof(CategoryRevenue));
+                if (!categories) {
+                    fprintf(stderr, "Eroare realloc categories.\n");
+                    fclose(f);
+                    return 1;
+                }
+            }
+            strncpy(categories[categories_count].category, product_category, sizeof(categories[categories_count].category) - 1);
+            categories[categories_count].category[sizeof(categories[categories_count].category) - 1] = '\0';
+            categories[categories_count].revenue = revenue;
+            categories_count++;
+        } else {
+            categories[idx].revenue += revenue;
+        }
+
+        /* (4) Venit pe cuplu tara-oras */
+        idx = find_country_city_index(country_cities, country_cities_count, sale_country, sale_city);
+        if (idx == -1) {
+            if (country_cities_count == country_cities_cap) {
+                country_cities_cap = country_cities_cap == 0 ? 64 : country_cities_cap * 2;
+                country_cities = (CountryCityRevenue *)realloc(country_cities,
+                                      country_cities_cap * sizeof(CountryCityRevenue));
+                if (!country_cities) {
+                    fprintf(stderr, "Eroare realloc country_cities.\n");
+                    fclose(f);
+                    return 1;
+                }
+            }
+            strncpy(country_cities[country_cities_count].country, sale_country,
+                    sizeof(country_cities[country_cities_count].country) - 1);
+            country_cities[country_cities_count].country[
+                sizeof(country_cities[country_cities_count].country) - 1] = '\0';
+
+            strncpy(country_cities[country_cities_count].city, sale_city,
+                    sizeof(country_cities[country_cities_count].city) - 1);
+            country_cities[country_cities_count].city[
+                sizeof(country_cities[country_cities_count].city) - 1] = '\0';
+
+            country_cities[country_cities_count].revenue = revenue;
+            country_cities_count++;
+        } else {
+            country_cities[idx].revenue += revenue;
+        }
+
+        /* (5) Venit pe subcategorie si luna (tendinta lunara) */
+        idx = find_subcat_month_index(subcats, subcats_count, product_subcategory, month);
+        if (idx == -1) {
+            if (subcats_count == subcats_cap) {
+                subcats_cap = subcats_cap == 0 ? 32 : subcats_cap * 2;
+                subcats = (SubcatMonthRevenue *)realloc(subcats,
+                             subcats_cap * sizeof(SubcatMonthRevenue));
+                if (!subcats) {
+                    fprintf(stderr, "Eroare realloc subcats.\n");
+                    fclose(f);
+                    return 1;
+                }
+            }
+            strncpy(subcats[subcats_count].subcategory, product_subcategory,
+                    sizeof(subcats[subcats_count].subcategory) - 1);
+            subcats[subcats_count].subcategory[
+                sizeof(subcats[subcats_count].subcategory) - 1] = '\0';
+            subcats[subcats_count].month = month;
+            subcats[subcats_count].revenue = revenue;
+            subcats_count++;
+        } else {
+            subcats[idx].revenue += revenue;
+        }
+    }
+
+    fclose(f);
+
+    printf("\n=== ANALIZA VANZARILOR PENTRU ANUL %d ===\n\n", target_year);
+
+    /* (1) Venitul total generat in fiecare luna a anului */
+    qsort(months, months_count, sizeof(MonthRevenue), cmp_months);
+    printf("1) Venitul total pe luni:\n");
+    for (int i = 0; i < months_count; i++) {
+        printf("   Luna %2d: %.2f\n", months[i].month, months[i].revenue);
+    }
+    printf("\n");
+
+    /* (2) Primele 5 produse cel mai bine vandute dupa venit */
+    qsort(products, products_count, sizeof(ProductRevenue), cmp_product_revenue_desc);
+    printf("2) Top 5 produse dupa venit:\n");
+    int topN = products_count < 5 ? products_count : 5;
+    for (int i = 0; i < topN; i++) {
+        printf("   %d. %s (ID: %s) - Venit: %.2f\n",
+               i + 1,
+               products[i].product_name,
+               products[i].product_id,
+               products[i].revenue);
+    }
+    printf("\n");
+
+    /* (3) Distributia vanzarilor pe categorii */
+    qsort(categories, categories_count, sizeof(CategoryRevenue), cmp_category_revenue_desc);
+    printf("3) Distributia vanzarilor pe categorii:\n");
+    for (int i = 0; i < categories_count; i++) {
+        double pct = 0.0;
+        if (total_revenue_year > 0.0) {
+            pct = (categories[i].revenue / total_revenue_year) * 100.0;
+        }
+        printf("   Categoria %-20s: Venit = %.2f (%.2f%% din total)\n",
+               categories[i].category, categories[i].revenue, pct);
+    }
+    printf("\n");
+
+    /* (4) Orasele cu cele mai mari vanzari pentru fiecare tara */
+    qsort(country_cities, country_cities_count,
+          sizeof(CountryCityRevenue), cmp_country_city);
+    printf("4) Orasul cu cele mai mari vanzari in fiecare tara:\n");
+    if (country_cities_count > 0) {
+        char current_country[64] = "";
+        char best_city[64] = "";
+        double best_rev = 0.0;
+        int first = 1;
+
+        for (int i = 0; i < country_cities_count; i++) {
+            CountryCityRevenue *cc = &country_cities[i];
+
+            if (first || strcmp(cc->country, current_country) != 0) {
+                /* Afisam rezultatul pentru tara anterioara */
+                if (!first) {
+                    printf("   Tara %-30s -> Oras: %-25s (Venit: %.2f)\n",
+                           current_country, best_city, best_rev);
+                }
+                /* Incepem o tara noua */
+                strcpy(current_country, cc->country);
+                strcpy(best_city, cc->city);
+                best_rev = cc->revenue;
+                first = 0;
+            } else {
+                /* Aceeasi tara - verificam daca acest oras are venit mai mare */
+                if (cc->revenue > best_rev) {
+                    strcpy(best_city, cc->city);
+                    best_rev = cc->revenue;
+                }
+            }
+        }
+        /* Ultima tara */
+        if (!first) {
+            printf("   Tara %-30s -> Oras: %-25s (Venit: %.2f)\n",
+                   current_country, best_city, best_rev);
+        }
+    }
+    printf("\n");
+
+    /* (5) Tendinte in vanzarile lunare pentru subcategorii */
+    qsort(subcats, subcats_count, sizeof(SubcatMonthRevenue), cmp_subcat_month);
+    printf("5) Tendinta vanzarilor lunare pe subcategorii:\n");
+    if (subcats_count > 0) {
+        char current_subcat[64] = "";
+        int first = 1;
+
+        for (int i = 0; i < subcats_count; i++) {
+            SubcatMonthRevenue *s = &subcats[i];
+
+            if (first || strcmp(s->subcategory, current_subcat) != 0) {
+                if (!first) {
+                    printf("\n");
+                }
+                strcpy(current_subcat, s->subcategory);
+                printf("   Subcategorie: %s\n", current_subcat);
+                first = 0;
+            }
+            printf("      Luna %2d: %.2f\n", s->month, s->revenue);
+        }
+    }
+
+    /* Eliberare memorie */
+    free(months);
+    free(products);
+    free(categories);
+    free(country_cities);
+    free(subcats);
+
+    printf("\nAnaliza a fost finalizata.\n");
+    return 0;
+}
